@@ -17,7 +17,7 @@ public sealed class GrafanaOpenApiHttpClient : IGrafanaOpenApiHttpClient
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private readonly string _cacheKey = $"{nameof(GrafanaOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private readonly string _cacheKey = CreateCacheKey();
 
     public GrafanaOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -32,8 +32,8 @@ public sealed class GrafanaOpenApiHttpClient : IGrafanaOpenApiHttpClient
             var apiKey = config.GetStringStrict("Grafana:ApiKey");
             var baseUrl = config.GetStringStrict("Grafana:ClientBaseUrl");
             string authHeaderName = config["Grafana:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = config["Grafana:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? template = config["Grafana:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
@@ -49,6 +49,13 @@ public sealed class GrafanaOpenApiHttpClient : IGrafanaOpenApiHttpClient
     /// <summary>
     /// Releases resources used by the current instance.
     /// </summary>
+    private static string CreateCacheKey()
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        Guid.NewGuid().TryWriteBytes(bytes);
+        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
+    }
+
     public void Dispose()
     {
         _httpClientCache.RemoveSync(_cacheKey);

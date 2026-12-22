@@ -16,7 +16,7 @@ public sealed class GrafanaOpenApiHttpClient : IGrafanaOpenApiHttpClient
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private string? _cacheKey;
+    private readonly string _cacheKey = CreateCacheKey();
 
     public GrafanaOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -26,7 +26,7 @@ public sealed class GrafanaOpenApiHttpClient : IGrafanaOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(Volatile.Read(ref _cacheKey) ?? InitializeCacheKey(), _config, static config =>
+        return _httpClientCache.Get(_cacheKey, _config, static config =>
         {
             var apiKey = config.GetStringStrict("Grafana:ApiKey");
             var baseUrl = config.GetStringStrict("Grafana:ClientBaseUrl");
@@ -45,22 +45,20 @@ public sealed class GrafanaOpenApiHttpClient : IGrafanaOpenApiHttpClient
         }, cancellationToken);
     }
 
-    private string InitializeCacheKey()
+    private static string CreateCacheKey()
     {
         Span<byte> bytes = stackalloc byte[16];
         Guid.NewGuid().TryWriteBytes(bytes);
-        string key = System.Buffers.Text.Base64Url.EncodeToString(bytes);
-        return Interlocked.CompareExchange(ref _cacheKey, key, null) ?? key;
+        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
     public void Dispose()
     {
-        if (Volatile.Read(ref _cacheKey) is { } key)
-            _httpClientCache.RemoveSync(key);
+        _httpClientCache.RemoveSync(_cacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return Volatile.Read(ref _cacheKey) is { } key ? _httpClientCache.Remove(key) : default;
+        return _httpClientCache.Remove(_cacheKey);
     }
 }
